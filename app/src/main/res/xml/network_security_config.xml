@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  El backend en EC2 se expone por HTTP (sin certificado) en el puerto 8080.
+  Android 9+ bloquea HTTP plano por defecto, así que se permite explícitamente.
+  En producción real se usaría HTTPS (por ejemplo con un balanceador + certificado ACM).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

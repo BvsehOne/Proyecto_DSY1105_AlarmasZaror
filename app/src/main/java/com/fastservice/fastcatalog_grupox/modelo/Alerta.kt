@@ -1,21 +1,27 @@
 package com.fastservice.fastcatalog_grupox.modelo
 
-import android.graphics.Bitmap
-
-// Clase para guardar los datos de cada alerta que envian los vecinos
+/**
+ * MODEL (MVVM): representa una alerta comunitaria tal como la usa la app.
+ * No depende de Android (ni de Room ni de Retrofit), por eso se prueba fácil en la JVM.
+ */
 data class Alerta(
-    val id: Int,
-    val tipo: String,           // Ejemplo: Robo, Incendio, Emergencia Medica
-    val fechaHora: String,      // Fecha u hora del incidente
-    val ubicacion: String,      // Direccion o pasaje de la poblacion Zaror
-    val descripcion: String,    // Breve detalle de lo que paso
-    val estado: String = "ACTIVA", // ACTIVA, EN ATENCION, RESUELTA
-    val fotoBitmap: Bitmap? = null, // Foto capturada con la camara
+    val id: Long = 0,                     // id local (Room / SQLite)
+    val tipo: String,                     // Robo / Asalto, Incendio, Médica, Sospecha
+    val fechaHora: String,                // "HH:mm - dd/MM"
+    val ubicacion: String,                // dirección o coordenadas
+    val descripcion: String,              // detalle del incidente
+    val estado: EstadoAlerta = EstadoAlerta.ACTIVA,
+    val fotoRuta: String? = null,         // ruta del archivo JPG guardado en el almacenamiento interno
     val latitud: Double? = null,
-    val longitud: Double? = null
-)
+    val longitud: Double? = null,
+    val sincronizada: Boolean = false,    // true cuando el backend en AWS confirmó la recepción
+    val remoteId: Long? = null            // id que asignó la base de datos MySQL en AWS
+) {
+    val tieneFoto: Boolean get() = !fotoRuta.isNullOrBlank()
+    val tieneCoordenadas: Boolean get() = latitud != null && longitud != null
+}
 
-// Clase para el reporte de fallas de la alarma (para el encargado)
+/** Fallas de componentes físicos de la alarma (vista del Encargado). */
 data class FallaSistema(
     val id: Int,
     val componente: String,

@@ -1,123 +1,191 @@
 package com.fastservice.fastcatalog_grupox.viewmodel
 
-import android.graphics.Bitmap
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.fastservice.fastcatalog_grupox.modelo.Alerta
-import com.fastservice.fastcatalog_grupox.modelo.FallaSistema
+import com.fastservice.fastcatalog_grupox.modelo.EstadoAlerta
+import com.fastservice.fastcatalog_grupox.modelo.Rol
+import com.fastservice.fastcatalog_grupox.modelo.TipoIncidente
 import com.fastservice.fastcatalog_grupox.repositorio.RepositorioAlarma
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.fastservice.fastcatalog_grupox.util.FormatoUtil
+import com.fastservice.fastcatalog_grupox.validacion.ValidadorAlerta
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-class AlertaViewModel : ViewModel() {
+/**
+ * VIEWMODEL (MVVM): contiene la lógica de la pantalla y el estado (StateFlow).
+ *  - La UI llama funciones (eventos):  onUbicacionChange(), emitirAlerta(), ...
+ *  - El ViewModel actualiza _estado y la UI se redibuja sola (flujo unidireccional).
+ *  - Sobrevive a la rotación de pantalla.
+ */
+class AlertaViewModel(
+    private val repositorio: RepositorioAlarma,
+    private val reloj: () -> String = { FormatoUtil.horaActual() }
+) : ViewModel() {
 
-    private val repositorio = RepositorioAlarma()
-
-    // LiveData para la lista de alertas
-    private val _alertas = MutableLiveData<List<Alerta>>()
-    val alertas: LiveData<List<Alerta>> get() = _alertas
-
-    // LiveData para las fallas reportadas
-    private val _fallas = MutableLiveData<List<FallaSistema>>()
-    val fallas: LiveData<List<FallaSistema>> get() = _fallas
-
-    // Rol seleccionado (Vecino/a, Directiva, Encargado)
-    private val _rolSeleccionado = MutableLiveData("Vecino/a")
-    val rolSeleccionado: LiveData<String> get() = _rolSeleccionado
-
-    // Estados de Validacion de Formulario desacoplados de la UI
-    var errorUbicacion by mutableStateOf<String?>(null)
-        private set
-
-    var errorDescripcion by mutableStateOf<String?>(null)
-        private set
-
-    var estadoUltimaAccion by mutableStateOf<String?>(null)
-        private set
+    private val _estado = MutableStateFlow(AlertaUiState(fallas = repositorio.obtenerFallas()))
+    val estado: StateFlow<AlertaUiState> = _estado.asStateFlow()
 
     init {
-        cargarDatos()
-    }
-
-    private fun cargarDatos() {
-        _alertas.value = repositorio.obtenerAlertas()
-        _fallas.value = repositorio.obtenerFallas()
-    }
-
-    fun cambiarRol(nuevoRol: String) {
-        _rolSeleccionado.value = nuevoRol
-    }
-
-    // Cambiar estado de una alerta (ej: ACTIVA -> EN PROCESO -> RESUELTA)
-    fun cambiarEstadoAlerta(id: Int, nuevoEstado: String) {
-        val listaActual = _alertas.value ?: emptyList()
-        val listaModificada = listaActual.map { alerta ->
-            if (alerta.id == id) alerta.copy(estado = nuevoEstado) else alerta
+        // Room -> Flow -> StateFlow: la lista se actualiza sola al insertar/editar/borrar.
+        viewModelScope.launch {
+            repositorio.alertas.collect { lista ->
+                _estado.update { it.copy(alertas = lista) }
+            }
         }
-        _alertas.value = listaModificada
+        viewModelScope.launch { repositorio.registrarEvento("APP_ABIERTA") }
     }
 
-    // Validacion desacoplada de la UI
-    fun validarFormulario(ubicacion: String, descripcion: String): Boolean {
-        var esValido = true
-
-        if (ubicacion.trim().length < 4) {
-            errorUbicacion = "Ingresa una dirección válida (mínimo 4 caracteres)"
-            esValido = false
-        } else {
-            errorUbicacion = null
-        }
-
-        if (descripcion.trim().length < 5) {
-            errorDescripcion = "El detalle debe tener al menos 5 caracteres"
-            esValido = false
-        } else {
-            errorDescripcion = null
-        }
-
-        return esValido
+    // ------------------------- Navegación / rol -------------------------
+    fun cambiarRol(nuevoRol: Rol) {
+        if (_estado.value.rol == nuevoRol) return
+        _estado.update { it.copy(rol = nuevoRol) }
+        viewModelScope.launch { repositorio.registrarEvento("ROL_CAMBIADO", mapOf("rol" to nuevoRol.etiqueta)) }
     }
 
-    fun activarAlerta(
-        tipo: String,
-        ubicacion: String,
-        descripcion: String,
-        fotoBitmap: Bitmap? = null,
-        latitud: Double? = null,
-        longitud: Double? = null
-    ): Boolean {
-        if (!validarFormulario(ubicacion, descripcion)) {
-            return false
+    // ------------------------- Formulario -------------------------
+    fun onTipoChange(tipo: TipoIncidente) {
+        _estado.update { it.copy(formulario = it.formulario.copy(tipo = tipo)) }
+    }
+
+    /** Validación en tiempo real: si el campo ya tenía error, se re-evalúa al escribir. */
+    fun onUbicacionChange(texto: String) {
+        _estado.update {
+            val f = it.formulario
+            val error = if (f.errorUbicacion != null) ValidadorAlerta.validarUbicacion(texto) else null
+            it.copy(formulario = f.copy(ubicacion = texto, errorUbicacion = error))
         }
+    }
 
-        val formatoHora = SimpleDateFormat("HH:mm - dd/MM", Locale.getDefault())
-        val horaActual = formatoHora.format(Date())
+    fun onDescripcionChange(texto: String) {
+        _estado.update {
+            val f = it.formulario
+            val error = if (f.errorDescripcion != null) ValidadorAlerta.validarDescripcion(texto) else null
+            it.copy(formulario = f.copy(descripcion = texto, errorDescripcion = error))
+        }
+    }
 
-        val nuevaAlerta = Alerta(
-            id = (System.currentTimeMillis() % 10000).toInt(),
-            tipo = tipo,
-            fechaHora = horaActual,
-            ubicacion = ubicacion.trim(),
-            descripcion = descripcion.trim(),
-            estado = "ACTIVA",
-            fotoBitmap = fotoBitmap,
-            latitud = latitud,
-            longitud = longitud
+    fun onUbicacionSeleccionada(texto: String, latitud: Double? = null, longitud: Double? = null) {
+        _estado.update {
+            it.copy(
+                formulario = it.formulario.copy(
+                    ubicacion = texto,
+                    latitud = latitud ?: it.formulario.latitud,
+                    longitud = longitud ?: it.formulario.longitud,
+                    errorUbicacion = null
+                )
+            )
+        }
+        if (latitud != null && longitud != null) {
+            viewModelScope.launch {
+                repositorio.registrarEvento("GPS_OBTENIDO", mapOf("latitud" to latitud, "longitud" to longitud))
+            }
+        }
+    }
+
+    fun onFotoCapturada(ruta: String?) {
+        _estado.update { it.copy(formulario = it.formulario.copy(fotoRuta = ruta)) }
+        if (ruta != null) {
+            viewModelScope.launch { repositorio.registrarEvento("FOTO_ADJUNTADA", mapOf("ruta" to ruta)) }
+        }
+    }
+
+    /** Valida todos los campos y muestra los errores. Devuelve true si el formulario es válido. */
+    fun validarFormulario(): Boolean {
+        val f = _estado.value.formulario
+        val resultado = ValidadorAlerta.validar(f.ubicacion, f.descripcion)
+        _estado.update {
+            it.copy(
+                formulario = it.formulario.copy(
+                    errorUbicacion = resultado.errorUbicacion,
+                    errorDescripcion = resultado.errorDescripcion
+                )
+            )
+        }
+        return resultado.esValido
+    }
+
+    /** CREATE: valida, guarda en Room y envía a AWS. */
+    fun emitirAlerta() {
+        if (_estado.value.enviando) return
+        if (!validarFormulario()) {
+            _estado.update { it.copy(mensaje = "Revisa los campos marcados en rojo") }
+            return
+        }
+        val f = _estado.value.formulario
+        val nueva = Alerta(
+            tipo = f.tipo.etiqueta,
+            fechaHora = reloj(),
+            ubicacion = f.ubicacion.trim(),
+            descripcion = f.descripcion.trim(),
+            estado = EstadoAlerta.ACTIVA,
+            fotoRuta = f.fotoRuta,
+            latitud = f.latitud,
+            longitud = f.longitud
         )
-
-        repositorio.agregarAlerta(nuevaAlerta)
-        _alertas.value = repositorio.obtenerAlertas()
-        estadoUltimaAccion = "Alerta $tipo emitida con éxito"
-        return true
+        _estado.update { it.copy(enviando = true) }
+        viewModelScope.launch {
+            repositorio.registrarAlerta(nueva)
+            _estado.update {
+                it.copy(
+                    enviando = false,
+                    formulario = FormularioAlerta(tipo = f.tipo),
+                    mensaje = "Alerta ${f.tipo.etiqueta} emitida con éxito",
+                    mostrarExito = true
+                )
+            }
+        }
     }
 
-    fun limpiarErrores() {
-        errorUbicacion = null
-        errorDescripcion = null
+    // ------------------------- Acciones sobre alertas -------------------------
+    /** UPDATE: avanza ACTIVA -> EN PROCESO -> RESUELTA. */
+    fun avanzarEstado(alerta: Alerta) {
+        val siguiente = alerta.estado.siguiente() ?: return
+        viewModelScope.launch {
+            repositorio.cambiarEstado(alerta.id, siguiente)
+            _estado.update { it.copy(mensaje = "Alerta #${alerta.id} ahora está ${siguiente.texto}") }
+        }
+    }
+
+    /** DELETE */
+    fun eliminarAlerta(alerta: Alerta) {
+        viewModelScope.launch {
+            val ok = repositorio.eliminarAlerta(alerta.id)
+            _estado.update { it.copy(mensaje = if (ok) "Alerta #${alerta.id} eliminada" else "No se pudo eliminar") }
+        }
+    }
+
+    fun sincronizar() {
+        viewModelScope.launch {
+            val subidas = repositorio.sincronizarPendientes()
+            _estado.update {
+                it.copy(mensaje = if (subidas > 0) "$subidas alerta(s) enviadas a AWS" else "Sin alertas pendientes o servidor no disponible")
+            }
+        }
+    }
+
+    fun buscarAlerta(id: Long): Alerta? = _estado.value.alertas.firstOrNull { it.id == id }
+
+    fun consumirMensaje() {
+        _estado.update { it.copy(mensaje = null) }
+    }
+
+    fun ocultarExito() {
+        _estado.update { it.copy(mostrarExito = false) }
+    }
+
+    /** Fábrica: permite crear el ViewModel pasándole el repositorio (inyección manual). */
+    class Fabrica(private val repositorio: RepositorioAlarma) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            require(modelClass.isAssignableFrom(AlertaViewModel::class.java)) {
+                "ViewModel desconocido: ${modelClass.name}"
+            }
+            return AlertaViewModel(repositorio) as T
+        }
     }
 }

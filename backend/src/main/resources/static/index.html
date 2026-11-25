@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alarmas Zaror · Panel en tiempo real</title>
+<style>
+  :root { --azul:#1A237E; --rojo:#D32F2F; --naranjo:#F57C00; --verde:#2E7D32; --fondo:#F4F6FB; --borde:#E3E6EF; --texto:#1F2433; --suave:#6B7185; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--fondo); color:var(--texto); }
+  header { background:var(--azul); color:#fff; padding:18px 28px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:2px 0 0; font-size:12px; opacity:.85; }
+  .vivo { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .punto { width:10px; height:10px; border-radius:50%; background:#4CAF50; box-shadow:0 0 0 0 rgba(76,175,80,.7); animation:latido 1.6s infinite; }
+  .punto.caido { background:var(--rojo); animation:none; }
+  @keyframes latido { 70% { box-shadow:0 0 0 10px rgba(76,175,80,0); } 100% { box-shadow:0 0 0 0 rgba(76,175,80,0); } }
+  main { padding:22px 28px; max-width:1300px; margin:0 auto; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:22px; }
+  .kpi { background:#fff; border:1px solid var(--borde); border-radius:14px; padding:14px 16px; }
+  .kpi b { display:block; font-size:28px; }
+  .kpi span { font-size:12px; color:var(--suave); }
+  .grid { display:grid; grid-template-columns: 1.6fr 1fr; gap:18px; }
+  @media (max-width: 950px) { .grid { grid-template-columns:1fr; } }
+  section { background:#fff; border:1px solid var(--borde); border-radius:14px; overflow:hidden; }
+  section h2 { font-size:15px; margin:0; padding:14px 16px; border-bottom:1px solid var(--borde); display:flex; justify-content:space-between; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--borde); vertical-align:top; }
+  th { background:#FAFBFE; font-size:11px; text-transform:uppercase; color:var(--suave); letter-spacing:.03em; }
+  tr.nuevo { animation: resaltar 2.5s ease-out; }
+  @keyframes resaltar { from { background:#FFF8E1; } to { background:transparent; } }
+  .chip { color:#fff; font-size:10px; font-weight:700; padding:3px 8px; border-radius:8px; white-space:nowrap; }
+  .ACTIVA { background:var(--rojo); } .EN_PROCESO { background:var(--naranjo); } .RESUELTA { background:var(--verde); }
+  img.foto { width:64px; height:48px; object-fit:cover; border-radius:8px; border:2px solid var(--azul); cursor:zoom-in; }
+  .eventos { max-height:620px; overflow:auto; }
+  .evento { padding:10px 14px; border-bottom:1px solid var(--borde); font-size:12px; }
+  .evento .tipo { font-weight:700; color:var(--azul); }
+  .evento pre { margin:6px 0 0; background:#F7F8FC; padding:6px 8px; border-radius:6px; white-space:pre-wrap; word-break:break-word; font-size:11px; }
+  .suave { color:var(--suave); font-size:11px; }
+  .vacio { padding:24px; text-align:center; color:var(--suave); }
+  #visor { position:fixed; inset:0; background:rgba(0,0,0,.75); display:none; align-items:center; justify-content:center; }
+  #visor img { max-width:90vw; max-height:85vh; border-radius:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🚨 Alarmas Zaror · Panel del profesor</h1>
+    <p>Datos recibidos desde la app Android y guardados en la base de datos en AWS</p>
+  </div>
+  <div class="vivo"><div id="punto" class="punto"></div><span id="conexion">Conectando…</span></div>
+</header>
+
+<main>
+  <div class="kpis">
+    <div class="kpi"><b id="kTotal">–</b><span>Alertas registradas</span></div>
+    <div class="kpi"><b id="kActivas" style="color:var(--rojo)">–</b><span>Alertas activas</span></div>
+    <div class="kpi"><b id="kEventos">–</b><span>Eventos recibidos</span></div>
+    <div class="kpi"><b id="kBd" style="font-size:18px">–</b><span>Motor de base de datos</span></div>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>Alertas <span class="suave">se actualiza cada 3 s</span></h2>
+      <div id="alertas"><div class="vacio">Sin alertas todavía. Emite una desde la app.</div></div>
+    </section>
+    <section>
+      <h2>Bitácora de eventos (cualquier dato) <span class="suave" id="hora"></span></h2>
+      <div id="eventos" class="eventos"><div class="vacio">Esperando eventos…</div></div>
+    </section>
+  </div>
+</main>
+<div id="visor" onclick="this.style.display='none'"><img id="visorImg" alt="Evidencia"></div>
+
+<script>
+  const vistos = new Set();
+  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const hora = (iso) => iso ? new Date(iso).toLocaleTimeString('es-CL') : '';
+
+  function verFoto(id) {
+    document.getElementById('visorImg').src = '/api/alertas/' + id + '/foto';
+    document.getElementById('visor').style.display = 'flex';
+  }
+
+  function pintarAlertas(lista) {
+    const cont = document.getElementById('alertas');
+    if (!lista.length) { cont.innerHTML = '<div class="vacio">Sin alertas todavía. Emite una desde la app.</div>'; return; }
+    cont.innerHTML = '<table><thead><tr><th>#</th><th>Tipo</th><th>Ubicación / detalle</th><th>Estado</th><th>Foto</th><th>Origen</th></tr></thead><tbody>' +
+      lista.map(a => {
+        const nuevo = !vistos.has('a' + a.id); vistos.add('a' + a.id);
+        const gps = (a.latitud != null && a.longitud != null) ? `<div class="suave">📍 ${a.latitud.toFixed(4)}, ${a.longitud.toFixed(4)}</div>` : '';
+        const foto = a.tieneFoto ? `<img class="foto" src="/api/alertas/${a.id}/foto" onclick="verFoto(${a.id})" alt="foto">` : '<span class="suave">—</span>';
+        return `<tr class="${nuevo ? 'nuevo' : ''}"><td>${a.id}</td><td><b>${esc(a.tipo)}</b><div class="suave">${esc(a.fechaHora)}</div></td>
+          <td>${esc(a.ubicacion)}<div class="suave">${esc(a.descripcion)}</div>${gps}</td>
+          <td><span class="chip ${esc(a.estado).replace(' ', '_')}">${esc(a.estado)}</span></td><td>${foto}</td>
+          <td class="suave">${esc(a.dispositivo)}<br>${hora(a.actualizadoEn)}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  }
+
+  function pintarEventos(lista) {
+    const cont = document.getElementById('eventos');
+    if (!lista.length) { cont.innerHTML = '<div class="vacio">Esperando eventos…</div>'; return; }
+    cont.innerHTML = lista.map(e => `<div class="evento"><span class="tipo">${esc(e.tipo)}</span>
+      <span class="suave"> · ${esc(e.dispositivo)} · ${hora(e.recibidoEn)}</span><pre>${esc(JSON.stringify(e.datos, null, 1))}</pre></div>`).join('');
+  }
+
+  async function refrescar() {
+    try {
+      const [estado, alertas, eventos] = await Promise.all([
+        fetch('/api/estado').then(r => r.json()),
+        fetch('/api/alertas').then(r => r.json()),
+        fetch('/api/eventos?limite=60').then(r => r.json())
+      ]);
+      document.getElementById('kTotal').textContent = estado.totalAlertas;
+      document.getElementById('kActivas').textContent = estado.alertasActivas;
+      document.getElementById('kEventos').textContent = estado.totalEventos;
+      document.getElementById('kBd').textContent = estado.baseDatos;
+      document.getElementById('conexion').textContent = 'En vivo';
+      document.getElementById('punto').className = 'punto';
+      document.getElementById('hora').textContent = 'actualizado ' + hora(estado.horaServidor);
+      pintarAlertas(alertas);
+      pintarEventos(eventos);
+    } catch (e) {
+      document.getElementById('conexion').textContent = 'Sin conexión con el servidor';
+      document.getElementById('punto').className = 'punto caido';
+    }
+  }
+  refrescar();
+  setInterval(refrescar, 3000);
+</script>
+</body>
+</html>
