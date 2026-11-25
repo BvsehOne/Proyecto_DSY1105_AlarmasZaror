@@ -27,19 +27,17 @@ app/src/main/java/com/fastservice/fastcatalog_grupox/
 ├── di/            ContenedorApp (inyección de dependencias manual)
 ├── util/          AlmacenFotos, NotificacionesManager, FormatoUtil
 └── ui/            MainActivity, AppZaror (NavHost), pantallas/, componentes/, theme/
-backend/           Spring Boot + MySQL + panel web (desplegado en EC2)
 ```
 
 ## Ejecutar
 1. Abrir la carpeta en **Android Studio** y sincronizar Gradle.
 2. (Opcional) `local.properties` → `MAPS_API_KEY=tu_clave` para ver el mapa.
-3. `gradle.properties` → `zaror.apiBaseUrl=http://IP_EC2:8080/` (o `http://10.0.2.2:8080/` con el backend en el PC: `cd backend && ./gradlew bootRun`).
+3. `gradle.properties` → `zaror.apiBaseUrl=http://IP_EC2:8080/` (o `http://10.0.2.2:8080/` con el backend corriendo en el PC; el backend es el proyecto aparte **AlarmasZaror_Backend**).
 4. Run ▶ en emulador o dispositivo.
 
 ## Pruebas
 ```bash
 ./gradlew testDebugUnitTest koverHtmlReport koverVerify   # app
-cd backend && ./gradlew test koverHtmlReport koverVerify   # backend
 ```
 
 ## Ramas
