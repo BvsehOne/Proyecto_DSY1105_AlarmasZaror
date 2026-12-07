@@ -39,7 +39,12 @@ fun VisorMapa(
     onMapaClick: (Double, Double) -> Unit
 ) {
     val sede = LatLng(FormatoUtil.LAT_ZAROR, FormatoUtil.LNG_ZAROR)
-    val camara = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(sede, 15f) }
+    val camara = rememberCameraPositionState { 
+        position = CameraPosition.fromLatLngZoom(
+            if (gpsActivo) LatLng(latActual, lngActual) else sede, 
+            if (gpsActivo) 17f else 15f
+        ) 
+    }
 
     ElevatedCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),

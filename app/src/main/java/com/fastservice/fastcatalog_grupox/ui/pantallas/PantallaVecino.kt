@@ -218,7 +218,7 @@ fun ContenidoVecino(
             item {
                 VisorMapa(
                     alertas = estado.alertas,
-                    gpsActivo = f.gpsActivo,
+                    gpsActivo = f.latitud != null && f.longitud != null,
                     latActual = f.latitud ?: FormatoUtil.LAT_ZAROR,
                     lngActual = f.longitud ?: FormatoUtil.LNG_ZAROR,
                     onMapaClick = { lat, lng ->
